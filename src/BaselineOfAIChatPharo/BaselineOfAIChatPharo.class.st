@@ -88,7 +88,7 @@ BaselineOfAIChatPharo class >> showFirstLaunchSetupIfNeeded [
 			| openSetup readinessPresenterClass |
 			openSetup := [
 				ChatPharoSettings default isConfigured ifFalse: [
-					WorldMorph doOneCycle.
+					self currentWorld doOneCycle.
 					ChatPharoSetupPresenter openIfNeeded ] ].
 			readinessPresenterClass := Smalltalk
 				                         at: #ChatPharoPharoInferReadinessPresenter
