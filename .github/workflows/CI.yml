@@ -14,12 +14,13 @@ on:
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
         os: [ macos-latest, ubuntu-latest, windows-latest ]
         smalltalk: [ Pharo64-14, Pharo64-13 ]
 
     runs-on: ${{ matrix.os }}
-    name: ${{ matrix.smalltalk }}
+    name: ${{ matrix.smalltalk }} on ${{ matrix.os }}
     
     steps:
       - uses: actions/checkout@v7

@@ -57,13 +57,17 @@ ChatPharoLocalRuntimeTest >> testKnownRuntimesAreOllamaAndLMStudio [
 
 { #category : 'tests' }
 ChatPharoLocalRuntimeTest >> testStartCommandQuotesTheExecutablePath [
+	"Compare with fullName: the path delimiter depends on the platform."
 
+	| ollama lmStudio |
+	ollama := '/Applications/My Apps/ollama' asFileReference.
+	lmStudio := '/home/ada/.lmstudio/bin/lms' asFileReference.
 	self
-		assert: (ChatPharoOllamaRuntime new startCommandFor: '/Applications/My Apps/ollama' asFileReference)
-		equals: '"/Applications/My Apps/ollama" serve'.
+		assert: (ChatPharoOllamaRuntime new startCommandFor: ollama)
+		equals: '"' , ollama fullName , '" serve'.
 	self
-		assert: (ChatPharoLMStudioRuntime new startCommandFor: '/home/ada/.lmstudio/bin/lms' asFileReference)
-		equals: '"/home/ada/.lmstudio/bin/lms" server start'
+		assert: (ChatPharoLMStudioRuntime new startCommandFor: lmStudio)
+		equals: '"' , lmStudio fullName , '" server start'
 ]
 
 { #category : 'tests' }
