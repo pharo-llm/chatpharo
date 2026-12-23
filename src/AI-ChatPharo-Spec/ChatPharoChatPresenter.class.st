@@ -22,7 +22,8 @@ Class {
 		'attachedFilesLayout',
 		'attachedFilesPresenter',
 		'messagePresenters',
-		'messagesScroll'
+		'messagesScroll',
+		'askedHere'
 	],
 	#category : 'AI-ChatPharo-Spec-Core',
 	#package : 'AI-ChatPharo-Spec',
@@ -51,6 +52,54 @@ ChatPharoChatPresenter >> attachFile [
 	self updateAttachedFilesDisplay
 ]
 
+{ #category : 'chat events' }
+ChatPharoChatPresenter >> chatAnswered: aMessage [
+	"The chat answers from a background process; widgets are only touched on the UI process,
+	 in the order the events happened."
+
+	self defer: [ self showAnswerOf: aMessage ]
+]
+
+{ #category : 'chat events' }
+ChatPharoChatPresenter >> chatAsked: aMessage [
+
+	self defer: [ self showPendingMessage: aMessage ]
+]
+
+{ #category : 'chat events' }
+ChatPharoChatPresenter >> chatFailed: aString [
+
+	self defer: [ self showSendFailure: aString ]
+]
+
+{ #category : 'chat events' }
+ChatPharoChatPresenter >> chatIsRetrying: aString [
+	"The question is still being answered: my input stays locked and can be cancelled."
+
+	self defer: [ self showError: aString ]
+]
+
+{ #category : 'chat events' }
+ChatPharoChatPresenter >> chatRanTool: aToolName [
+
+	self defer: [ self showToolExecution: aToolName ]
+]
+
+{ #category : 'chat events' }
+ChatPharoChatPresenter >> chatWasCancelled [
+
+	self defer: [
+		self hideThinking.
+		self hideError.
+		self unlockInput ]
+]
+
+{ #category : 'chat events' }
+ChatPharoChatPresenter >> chatWasReset [
+
+	self reloadMessages
+]
+
 { #category : 'initialization' }
 ChatPharoChatPresenter >> clearAttachments [
 	"Clear all attached files"
@@ -76,13 +125,8 @@ ChatPharoChatPresenter >> connectPresenters [
 					 at: 'chatId' put: model identityHash;
 					 yourself).
 			model cancelMessage.
-			self hideThinking.
-			cancelButton visible: false.
-			self showCommandResponse: 'Operations cancelled by the user.'.
 			messageTextField text: ''.
-			messageTextField enabled: true.
-			messageTextField takeKeyboardFocus.
-			self updateSubmitButtonState ].
+			self showCommandResponse: 'Operations cancelled by the user.' ].
 
 	newChatButton action: [
 			ChatPharoLogger logFrontend: 'New chat requested from chat tab' details: (Dictionary new
@@ -104,13 +148,7 @@ ChatPharoChatPresenter >> connectPresenters [
 
 	moreMenuButton action: [ self showMoreMenu ].
 
-	"The chat answers from a background process; widgets are only touched on the UI process,
-	 in the order the events happened."
-	model whenQuestionRecordedDo: [ :message | self defer: [ self showPendingMessage: message ] ].
-	model whenAnswerReceivedDo: [ :message | self defer: [ self showAnswerOf: message ] ].
-	model whenToolExecutionDo: [ :toolName | self defer: [ self showToolExecution: toolName ] ].
-	model whenErrorReceivedDo: [ :errorMessage | self defer: [ self showSendFailure: errorMessage ] ].
-	model whenChatResetDo: [ self reloadMessages ]
+	model addView: self
 ]
 
 { #category : 'layout' }
@@ -277,6 +315,15 @@ ChatPharoChatPresenter >> installMessagesLayout [
 	scrollableMessages layout: messagesScroll
 ]
 
+{ #category : 'private' }
+ChatPharoChatPresenter >> lockInput [
+	"A question is being answered: it can be cancelled, but no other one can be sent."
+
+	submitButton visible: false.
+	cancelButton visible: true.
+	messageTextField enabled: false
+]
+
 { #category : 'initialization' }
 ChatPharoChatPresenter >> messageText [
 	"Returns the current text in the message input field"
@@ -309,10 +356,7 @@ ChatPharoChatPresenter >> reloadMessages [
 	self installMessagesLayout.
 	model messages do: [ :each | self showMessage: each ].
 	messageTextField text: ''.
-	cancelButton visible: false.
-	messageTextField enabled: true.
-	messageTextField takeKeyboardFocus.
-	self updateSubmitButtonState
+	self unlockInput
 ]
 
 { #category : 'private' }
@@ -374,9 +418,8 @@ ChatPharoChatPresenter >> sendMessage [
 			 at: 'agent' put: (ChatPharoLogger agentNameFor: model agent);
 			 yourself).
 	attachmentsCopy := attachedFiles copy.
-	submitButton visible: false.
-	cancelButton visible: true.
-	messageTextField enabled: false.
+	askedHere := true.
+	self lockInput.
 	messageTextField text: ''.
 	self clearAttachments.
 	model sendMessage: text withAttachments: attachmentsCopy
@@ -394,13 +437,9 @@ ChatPharoChatPresenter >> showAnswerOf: aMessage [
 	thinkingPresenter thinkingContent: (aMessage thinking ifNil: [ '' ]).
 	thinkingPresenter updateTokenUsageFrom: aMessage.
 	self hideThinking.
-	cancelButton visible: false.
-	submitButton visible: true.
+	self hideError.
 	self refreshMessage: aMessage.
-	messageTextField text: ''.
-	self updateSubmitButtonState.
-	messageTextField enabled: true.
-	messageTextField takeKeyboardFocus.
+	self unlockInput.
 	ChatPharoLogger logFrontend: 'Assistant message rendered' details: (Dictionary new
 			 at: 'chatId' put: model identityHash;
 			 at: 'assistantLabel' put: aMessage assistantLabel;
@@ -482,6 +521,8 @@ ChatPharoChatPresenter >> showMoreMenu [
 ChatPharoChatPresenter >> showPendingMessage: aMessage [
 	"The user sees their question at once, with the indicator that ChatPharo is working on it."
 
+	self hideError.
+	self lockInput.
 	self showMessage: aMessage.
 	self showThinking
 ]
@@ -490,11 +531,8 @@ ChatPharoChatPresenter >> showPendingMessage: aMessage [
 ChatPharoChatPresenter >> showSendFailure: anErrorMessage [
 
 	self hideThinking.
-	cancelButton visible: false.
 	self showError: anErrorMessage.
-	self updateSubmitButtonState.
-	messageTextField enabled: true.
-	messageTextField takeKeyboardFocus.
+	self unlockInput.
 	ChatPharoLogger logFrontend: 'Error displayed in transcript' details: (Dictionary new
 			 at: 'chatId' put: model identityHash;
 			 at: 'error' put: anErrorMessage;
@@ -525,6 +563,18 @@ ChatPharoChatPresenter >> showToolExecution: aToolName [
 ChatPharoChatPresenter >> statusBarHeight [
 
 	^ 40
+]
+
+{ #category : 'private' }
+ChatPharoChatPresenter >> unlockInput [
+	"The keyboard goes back to the view the question was typed in, not to another view of the same chat."
+
+	cancelButton visible: false.
+	submitButton visible: true.
+	messageTextField enabled: true.
+	self updateSubmitButtonState.
+	askedHere == true ifTrue: [ messageTextField takeKeyboardFocus ].
+	askedHere := false
 ]
 
 { #category : 'initialization' }

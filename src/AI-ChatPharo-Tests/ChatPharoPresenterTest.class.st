@@ -57,7 +57,8 @@ ChatPharoPresenterTest >> testAddNewChatAddsNotebookPage [
 { #category : 'running' }
 ChatPharoPresenterTest >> testConnectionStatusUsesSettingsAgentWhenNoChat [
 
-    presenter updateConnectionStatusOnce.
+    presenter checkConnection.
+    self currentWorld doOneCycle.
     self assert: (presenter instVarNamed: #connectionStatusLabel) label
         equals: 'Disconnected'.
 ]

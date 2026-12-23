@@ -52,6 +52,18 @@ ChatPharoPresenter >> addPageForChat: aChat [
 	^ page
 ]
 
+{ #category : 'status' }
+ChatPharoPresenter >> checkConnection [
+	"Run me outside the UI process."
+
+	| agent reachable |
+	agent := self monitoredAgent.
+	reachable := [ agent notNil and: [ agent class isReachable ] ]
+		             on: Error
+		             do: [ false ].
+	self defer: [ self showConnection: reachable to: agent ]
+]
+
 { #category : 'layout' }
 ChatPharoPresenter >> closeChat: aPage [
 
@@ -79,7 +91,7 @@ ChatPharoPresenter >> defaultLayout [
 ChatPharoPresenter >> deleteAllChats [
 
 	| removed |
-	(self confirm: 'Are you sure you want to delete all chats?') ifFalse: [ ^ self ].
+	(self confirm: 'Are you sure you want to delete all chats, including the closed ones? They cannot be recovered.') ifFalse: [ ^ self ].
 	removed := notebook pages size.
 	chatsByPage removeAll.
 	notebook pages copy do: [ :page | notebook removePage: page ].
@@ -96,6 +108,7 @@ ChatPharoPresenter >> deleteChat: aPageTitle [
 	| page |
 	page := notebook pages detect: [ :each | each title = aPageTitle ] ifNone: [ ^ self ].
 	(self confirm: 'Are you sure you want to delete this chat?') ifFalse: [ ^ self ].
+	(chatsByPage removeKey: page ifAbsent: [ nil ]) ifNotNil: [ :chat | model removeChat: chat ].
 	self closeChat: page
 ]
 
@@ -116,9 +129,10 @@ ChatPharoPresenter >> deleteSelectedChat [
 
 { #category : 'private' }
 ChatPharoPresenter >> forgetPage: aPage [
-	"The chat of a closed tab leaves the session. Safe to call twice for the same page."
+	"The chat of a closed tab leaves the session but is kept in the archive.
+	 Safe to call twice for the same page."
 
-	(chatsByPage removeKey: aPage ifAbsent: [ nil ]) ifNotNil: [ :chat | model removeChat: chat ]
+	(chatsByPage removeKey: aPage ifAbsent: [ nil ]) ifNotNil: [ :chat | model closeChat: chat ]
 ]
 
 { #category : 'initialization' }
@@ -164,6 +178,13 @@ ChatPharoPresenter >> initializePresenters [
 			 icon: (self iconNamed: #smallOpen);
 			 help: 'Load chat from JSON file';
 			 action: [ self loadChat ];
+			 yourself).
+
+	toolbar add: (SpToolbarButtonPresenter new
+			 label: 'Reopen Chat';
+			 icon: (self iconNamed: #undo);
+			 help: 'Reopen a chat whose tab was closed';
+			 action: [ self reopenClosedChat ];
 			 yourself).
 
 	toolbar add: (SpToolbarButtonPresenter new
@@ -260,6 +281,14 @@ ChatPharoPresenter >> loadChat [
 					 yourself) ]
 ]
 
+{ #category : 'status' }
+ChatPharoPresenter >> monitoredAgent [
+
+	^ model
+		  ifNotNil: [ model activeAgent ifNil: [ model settings agent ] ]
+		  ifNil: [ ChatPharoSettings default agent ]
+]
+
 { #category : 'initialization' }
 ChatPharoPresenter >> notebook [
 
@@ -319,6 +348,20 @@ ChatPharoPresenter >> openTutorial [
 ]
 
 { #category : 'initialization' }
+ChatPharoPresenter >> reopenClosedChat [
+
+	| closed chat |
+	closed := model closedChats.
+	closed ifEmpty: [ ^ self inform: 'There is no closed chat to reopen.' ].
+	chat := UIManager default
+		        chooseFrom: (closed collect: [ :each | each title ifNil: [ 'Untitled chat' ] ])
+		        values: closed
+		        title: 'Reopen a chat'.
+	chat ifNil: [ ^ self ].
+	self addPageForChat: (model reopenChat: chat)
+]
+
+{ #category : 'initialization' }
 ChatPharoPresenter >> saveCurrentChat [
 
 	| fileReference chat |
@@ -370,6 +413,26 @@ ChatPharoPresenter >> setModelBeforeInitialization: anObject [
 	model := anObject
 ]
 
+{ #category : 'status' }
+ChatPharoPresenter >> showConnection: isReachable to: agent [
+
+	| statusText |
+	statusText := isReachable
+		              ifTrue: [ 'Connected' ]
+		              ifFalse: [ 'Disconnected' ].
+	connectionStatusLabel
+		label: statusText;
+		help: (statusText = 'Connected'
+				 ifTrue: [ 'Connected to backend (e.g., Ollama)' ]
+				 ifFalse: [ 'No connection to backend' ]);
+		enabled: false.
+	ChatPharoLogger logFrontend: 'Connection status updated'
+                details: (Dictionary new
+                        at: 'status' put: statusText;
+                        at: 'agent' put: (ChatPharoLogger agentNameFor: agent);
+                        yourself)
+]
+
 { #category : 'private' }
 ChatPharoPresenter >> showSessionChats [
 	"One tab per chat of the session: the restored conversations, or a first empty chat."
@@ -399,10 +462,8 @@ self stopConnectionStatusMonitor.
 			yourself).
 	connectionMonitorProcess := [
 		[ connectionMonitorProcess notNil ] whileTrue: [
-			UIManager default defer: [
-				connectionMonitorProcess ifNotNil: [
-					self updateConnectionStatusOnce.
-					self updateMultiversStatus ] ].
+			self checkConnection.
+			self defer: [ connectionMonitorProcess ifNotNil: [ self updateMultiversStatus ] ].
 			(Delay forSeconds: 10) wait ] ] newProcess
 		priority: Processor userBackgroundPriority;
 		name: 'ChatPharo connection monitor';
@@ -412,27 +473,9 @@ self stopConnectionStatusMonitor.
 
 { #category : 'status' }
 ChatPharoPresenter >> updateConnectionStatusOnce [
+	"Asking a server can take as long as the network wants: never do it in the UI process."
 
-	| agent statusText |
-		agent := model
-		ifNotNil: [ model activeAgent ifNil: [ model settings agent ] ]
-		ifNil: [ ChatPharoSettings default agent ].
-
-	statusText := (agent notNil and: [ agent class isReachable ])
-		              ifTrue: [ 'Connected' ]
-		              ifFalse: [ 'Disconnected' ].
-
-	connectionStatusLabel
-		label: statusText;
-		help: (statusText = 'Connected'
-				 ifTrue: [ 'Connected to backend (e.g., Ollama)' ]
-				 ifFalse: [ 'No connection to backend' ]);
-		enabled: false.
-	ChatPharoLogger logFrontend: 'Connection status updated'
-                details: (Dictionary new
-                        at: 'status' put: statusText;
-                        at: 'agent' put: (ChatPharoLogger agentNameFor: agent);
-                        yourself)
+	[ self checkConnection ] forkAt: Processor userBackgroundPriority named: 'ChatPharo connection check'
 ]
 
 { #category : 'initialization' }

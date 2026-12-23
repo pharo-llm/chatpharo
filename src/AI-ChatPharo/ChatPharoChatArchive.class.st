@@ -10,6 +10,9 @@ Each chat is one JSON file in my directory, named after the chat's id:
 The messages are the LLM history, tool calls and results included, so a
 restored chat is not just readable: the model continues it with full context.
 
+A chat whose tab was closed moves to my `closed` subdirectory: it is no longer
+restored with the session, but it can be reopened.
+
 `ChatPharo default` restores my chats when it is created, which is how history
 is fed into the chats before the first window opens.
 
@@ -58,10 +61,15 @@ ChatPharoChatArchive >> chatFromFile: aFileReference [
 
 { #category : 'private' }
 ChatPharoChatArchive >> chatFiles [
+	^ self chatFilesIn: directory
+]
+
+{ #category : 'private' }
+ChatPharoChatArchive >> chatFilesIn: aDirectory [
 	"Oldest first, so restored tabs keep the order in which the chats were last used."
 
-	directory exists ifFalse: [ ^ #(  ) ].
-	^ (directory filesMatching: '*.json') sorted: [ :a :b | a modificationTime <= b modificationTime ]
+	aDirectory exists ifFalse: [ ^ #(  ) ].
+	^ (aDirectory filesMatching: '*.json') sorted: [ :a :b | a modificationTime <= b modificationTime ]
 ]
 
 { #category : 'accessing' }
@@ -92,9 +100,15 @@ ChatPharoChatArchive >> remove: aChat [
 ChatPharoChatArchive >> save: aChat [
 	"Write aChat to disk. A chat nobody wrote in yet is not worth a file."
 
+	self save: aChat in: directory
+]
+
+{ #category : 'private' }
+ChatPharoChatArchive >> save: aChat in: aDirectory [
+
 	aChat hasConversation ifFalse: [ ^ self ].
-	directory ensureCreateDirectory.
-	(self fileFor: aChat)
+	aDirectory ensureCreateDirectory.
+	(aDirectory / (aChat id , '.json'))
 		ensureDelete;
 		writeStreamDo: [ :stream | stream nextPutAll: (STONJSON toString: aChat archiveEntry) ]
 ]
@@ -103,8 +117,12 @@ ChatPharoChatArchive >> save: aChat [
 ChatPharoChatArchive >> savedChats [
 	"The most recently used chats, each bound to me so that it keeps saving itself."
 
-	| files |
-	files := self chatFiles.
+	^ self chatsFromFiles: self chatFiles
+]
+
+{ #category : 'private' }
+ChatPharoChatArchive >> chatsFromFiles: files [
+
 	^ ((files last: (self maximumRestoredChats min: files size))
 		   collect: [ :each | self chatFromFile: each ]
 		   thenReject: [ :each | each isNil ]) collect: [ :each |
@@ -117,4 +135,38 @@ ChatPharoChatArchive >> savedChats [
 ChatPharoChatArchive >> setDirectory: aFileReference [
 
 	directory := aFileReference
+]
+
+{ #category : 'closing' }
+ChatPharoChatArchive >> close: aChat [
+	"Keep aChat, but do not restore it with the next session."
+
+	self save: aChat in: self closedDirectory.
+	self remove: aChat
+]
+
+{ #category : 'closing' }
+ChatPharoChatArchive >> closedChats [
+	"The most recently closed chats, the latest one first."
+
+	^ (self chatsFromFiles: (self chatFilesIn: self closedDirectory)) reversed
+]
+
+{ #category : 'closing' }
+ChatPharoChatArchive >> closedDirectory [
+
+	^ directory / 'closed'
+]
+
+{ #category : 'removing' }
+ChatPharoChatArchive >> removeClosedChats [
+
+	(self chatFilesIn: self closedDirectory) do: [ :each | each ensureDelete ]
+]
+
+{ #category : 'closing' }
+ChatPharoChatArchive >> reopen: aChat [
+
+	self save: aChat.
+	(self closedDirectory / (aChat id , '.json')) deleteIfAbsent: [  ]
 ]

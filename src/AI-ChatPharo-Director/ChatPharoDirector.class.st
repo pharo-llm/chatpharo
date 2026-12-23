@@ -272,7 +272,7 @@ ChatPharoDirector >> analyzeRequest: aRequest [
 
 	^ taskDescriptions collect: [ :taskDesc |
 		ChatPharoTask new
-			description: taskDesc at: #description;
+			description: (taskDesc at: #description);
 			requiredRole: (taskDesc at: #role);
 			priority: (taskDesc at: #priority);
 			yourself ]

@@ -79,6 +79,18 @@ ChatPharoDeveloperConfigTest >> testParseDeveloperIdsReturnsEmptyForNil [
 	self assert: (ChatPharoDeveloperConfig parseDeveloperIds: nil) isEmpty
 ]
 
+{ #category : 'tests' }
+ChatPharoDeveloperConfigTest >> testSavedLocalIdsAccumulate [
+
+	[
+		ChatPharoDeveloperConfigInMemory
+			saveLocalDeveloperId: 'first-id';
+			saveLocalDeveloperId: 'second-id';
+			saveLocalDeveloperId: 'first-id'.
+		self assert: ChatPharoDeveloperConfigInMemory loadLocalDeveloperIds asArray equals: #( 'first-id' 'second-id' ) ]
+		ensure: [ ChatPharoDeveloperConfigInMemory reset ]
+]
+
 { #category : 'running' }
 ChatPharoDeveloperConfigTest >> testVerifyDeveloperIdRejectsEmpty [
 

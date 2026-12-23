@@ -365,6 +365,25 @@ ChatPharo >> chats [
 	^ chats
 ]
 
+{ #category : 'accessing' }
+ChatPharo >> closeChat: aChat [
+	"aChat leaves the session but stays in the archive: see #closedChats and #reopenChat:."
+
+	(chats includes: aChat) ifFalse: [ ^ self ].
+	chats remove: aChat.
+	aChat closeConversation.
+	ChatPharoLogger logFrontend: 'Chat closed' details: (Dictionary new
+			 at: 'remainingChats' put: chats size;
+			 yourself)
+]
+
+{ #category : 'accessing' }
+ChatPharo >> closedChats [
+	"The chats that can be reopened, the latest closed first."
+
+	^ archive ifNil: [ #(  ) ] ifNotNil: [ archive closedChats ]
+]
+
 { #category : 'code updates' }
 ChatPharo >> codeWasLoaded [
 	"A package finished loading, for instance after an Iceberg pull. A window built by an older
@@ -430,6 +449,7 @@ ChatPharo >> removeAllChats [
 	chats do: [ :each | each clearChat ].
 	        removed := chats size.
         chats removeAll.
+	archive ifNotNil: [ archive removeClosedChats ].
         ChatPharoLogger logFrontend: 'All chats removed'
                 details: (Dictionary new
                         at: 'removedCount' put: removed;
@@ -438,7 +458,7 @@ ChatPharo >> removeAllChats [
 
 { #category : 'accessing' }
 ChatPharo >> removeChat: aChat [
-	"Close aChat for good: it leaves the session and the archive."
+	"Delete aChat for good: it leaves the session and the archive. See #closeChat: to keep it."
 
 	(chats includes: aChat) ifFalse: [ ^ self ].
 	chats remove: aChat.
@@ -464,6 +484,14 @@ ChatPharo >> removeChatAt: anIndex [
                         at: 'remainingChats' put: chats size;
                         at: 'agent' put: agentName;
                         yourself)
+]
+
+{ #category : 'accessing' }
+ChatPharo >> reopenChat: aChat [
+
+	aChat agent: self agentForNewChat.
+	archive reopen: aChat.
+	^ chats add: aChat
 ]
 
 { #category : 'code updates' }

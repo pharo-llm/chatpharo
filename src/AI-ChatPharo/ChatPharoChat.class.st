@@ -35,7 +35,8 @@ Class {
 		'id',
 		'title',
 		'archive',
-		'onQuestionRecorded'
+		'onQuestionRecorded',
+		'views'
 	],
 	#category : 'AI-ChatPharo',
 	#package : 'AI-ChatPharo'
@@ -57,8 +58,8 @@ ChatPharoChat >> addAnswerReceivedHandler: aBlock [
 	aBlock ifNil: [ ^ self ].
 	existing := onAnswerReceived.
 	onAnswerReceived := [ :message |
-		existing ifNotNil: [ :blk | blk value: message ].
-		aBlock value: message ]
+		existing ifNotNil: [ :blk | blk cull: message ].
+		aBlock cull: message ]
 ]
 
 { #category : 'running' }
@@ -124,7 +125,8 @@ ChatPharoChat >> addUserMessage: aText prompt: aPrompt attachments: attachmentCo
 		           attachments: attachmentCollection asOrderedCollection;
 		           yourself.
 	messages add: message.
-	onQuestionRecorded ifNotNil: [ :blk | blk value: message ]
+	onQuestionRecorded ifNotNil: [ :blk | blk value: message ].
+	self viewsDo: [ :view | view chatAsked: message ]
 ]
 
 { #category : 'running' }
@@ -138,6 +140,14 @@ ChatPharoChat >> addUserMessage: text withAttachments: attachmentCollection [
 		           attachments: attachmentCollection;
 		           yourself.
 	messages add: message.
+]
+
+{ #category : 'views' }
+ChatPharoChat >> addView: aView [
+	"Several views can show me at once, for instance my tab and a popped-out window: each one is
+	 told what happens. I hold them weakly, so a closed window needs no unsubscription."
+
+	self views add: aView
 ]
 
 { #category : 'initialization' }
@@ -244,7 +254,8 @@ ChatPharoChat >> cacheKeyFor: aPrompt [
 { #category : 'running' }
 ChatPharoChat >> cancelMessage [
 
-	promptProcess ifNotNil: [ :process | process terminate ]
+	promptProcess ifNotNil: [ :process | process terminate ].
+	self viewsDo: [ :view | view chatWasCancelled ]
 ]
 
 { #category : 'running' }
@@ -263,6 +274,16 @@ ChatPharoChat >> clearChat [
 	self clearCache.
 	ChatPharoToolConfirmation default clearSessionApprovals.
 	archive ifNotNil: [ archive remove: self ]
+]
+
+{ #category : 'persistence' }
+ChatPharoChat >> closeConversation [
+	"The user closed me. What was said stays in the archive, from where I can be reopened."
+
+	self summarizeConversationToMemory.
+	self cancelMessage.
+	ChatPharoToolConfirmation default clearSessionApprovals.
+	archive ifNotNil: [ archive close: self ]
 ]
 
 { #category : 'private' }
@@ -523,13 +544,32 @@ ChatPharoChat >> messages: anObject [
 { #category : 'private' }
 ChatPharoChat >> notifyAnswerReceived [
 
-	onAnswerReceived ifNotNil: [ :blk | blk value: messages last ]
+	onAnswerReceived ifNotNil: [ :blk | blk value: messages last ].
+	self viewsDo: [ :view | view chatAnswered: messages last ]
 ]
 
 { #category : 'initialization' }
 ChatPharoChat >> notifyChatReset [ 
 
-	onChatReset ifNotNil: [ :blk | blk value ]
+	onChatReset ifNotNil: [ :blk | blk value ].
+	self viewsDo: [ :view | view chatWasReset ]
+]
+
+{ #category : 'private' }
+ChatPharoChat >> notifyFailure: aString [
+
+	onErrorReceived ifNotNil: [ :blk | blk value: aString ].
+	self viewsDo: [ :view | view chatFailed: aString ]
+]
+
+{ #category : 'private' }
+ChatPharoChat >> notifyRetry: anAttempt of: aMaximum [
+	"Not a failure yet: the question is still being answered."
+
+	| text |
+	text := 'Connection lost. Retrying attempt ' , anAttempt asString , '/' , aMaximum asString , '...'.
+	onErrorReceived ifNotNil: [ :blk | blk value: text ].
+	self viewsDo: [ :view | view chatIsRetrying: text ]
 ]
 
 { #category : 'presenters' }
@@ -664,7 +704,7 @@ ChatPharoChat >> reportMessageLimitReached [
 			at: 'limit' put: limit;
 			at: 'messages' put: messages size;
 			yourself).
-	onErrorReceived ifNotNil: [ :blk | blk value: text ]
+	self notifyFailure: text
 ]
 
 { #category : 'private' }
@@ -674,7 +714,7 @@ ChatPharoChat >> reportSendFailure: anError [
 			 at: 'chatId' put: self identityHash;
 			 at: 'error' put: anError messageText;
 			 yourself).
-	onErrorReceived ifNotNil: [ :blk | blk value: anError messageText ]
+	self notifyFailure: anError messageText
 ]
 
 { #category : 'initialization' }
@@ -760,8 +800,7 @@ ChatPharoChat >> sendMessageViaMultivers: aText [
 				                 ifTrue: [
 					                 retryHandler := ChatPharoSettings default createRetryHandler.
 					                 retryHandler onRetryAttempt: [ :attempt :max |
-						                 onErrorReceived ifNotNil: [ :blk |
-							                 blk value: 'Connection lost. Retrying attempt ' , attempt asString , '/' , max asString , '...' ] ].
+						                 self notifyRetry: attempt of: max ].
 					                 answer := retryHandler executeWithRetry: [ multivers executeForPrompt: aText ] ]
 				                 ifFalse: [
 					                 answer := multivers executeForPrompt: aText ].
@@ -772,14 +811,14 @@ ChatPharoChat >> sendMessageViaMultivers: aText [
 					                  at: 'responseLength' put: answer size;
 					                  yourself).
 
-			                 onAnswerReceived ifNotNil: [ :blk | blk value: messages last ] ]
+			                 self notifyAnswerReceived ]
 			                 on: Error
 			                 do: [ :ex |
 					                 ChatPharoLogger logBackend: 'Error during multivers execution' details: (Dictionary new
 							                  at: 'chatId' put: self identityHash;
 							                  at: 'error' put: ex messageText;
 							                  yourself).
-					                 onErrorReceived ifNotNil: [ :blk | blk value: ex messageText ] ] ] fork
+					                 self notifyFailure: ex messageText ] ] fork
 ]
 
 { #category : 'memory' }
@@ -840,7 +879,20 @@ ChatPharoChat >> triggerToolExecution [
 
 { #category : 'running' }
 ChatPharoChat >> triggerToolExecution: aToolName [
-	onToolExecution ifNotNil: [ :blk | blk cull: aToolName ]
+	onToolExecution ifNotNil: [ :blk | blk cull: aToolName ].
+	self viewsDo: [ :view | view chatRanTool: aToolName ]
+]
+
+{ #category : 'views' }
+ChatPharoChat >> views [
+
+	^ views ifNil: [ views := WeakSet new ]
+]
+
+{ #category : 'views' }
+ChatPharoChat >> viewsDo: aBlock [
+
+	self views asOrderedCollection do: [ :view | view ifNotNil: aBlock ]
 ]
 
 { #category : 'running' }
@@ -911,8 +963,7 @@ ChatPharoChat >> withRetries: aBlock [
 	ChatPharoSettings default retryEnabled ifFalse: [ ^ aBlock value ].
 	retryHandler := ChatPharoSettings default createRetryHandler.
 	retryHandler onRetryAttempt: [ :attempt :max |
-		onErrorReceived ifNotNil: [ :blk |
-			blk value: 'Connection lost. Retrying attempt ' , attempt asString , '/' , max asString , '...' ] ].
+		self notifyRetry: attempt of: max ].
 	^ retryHandler executeWithRetry: aBlock
 ]
 

@@ -396,10 +396,10 @@ ChatPharoBenchmarkRunner >> value: aBlock withTimeoutSeconds: timeoutSeconds [
 	timeoutMs := (seconds * 1000) asInteger.
 	completed := Semaphore new.
 	worker := [
-	          [ result := aBlock value ]
-		          on: Error
-		          do: [ :e | error := e ]
-		          ensure: [ completed signal ] ] fork.
+	          [
+		          [ result := aBlock value ]
+			          on: Error
+			          do: [ :e | error := e ] ] ensure: [ completed signal ] ] fork.
 	(completed waitTimeoutMilliseconds: timeoutMs) ifTrue: [
 		worker terminate.
 		Error signal: 'Case execution timed out after ' , seconds asString , ' seconds' ].

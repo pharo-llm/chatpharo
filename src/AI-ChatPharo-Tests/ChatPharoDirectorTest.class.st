@@ -196,6 +196,18 @@ ChatPharoDirectorTest >> testDirectorTeamSetter [
 	self assert: director team equals: newTeam
 ]
 
+{ #category : 'tests' }
+ChatPharoDirectorTest >> testRequestIsSplitIntoTasks [
+
+	| tasks |
+	tasks := (ChatPharoDirector withAgent: (ChatPharoScriptedAgent answering:
+			           { (ChatPharoScriptedCompletionClient reply: '[Coder] (Priority: 2) Write the parser') })) analyzeRequest: 'a parser'.
+	self assert: tasks size equals: 1.
+	self assert: tasks first description equals: 'Write the parser'.
+	self assert: tasks first requiredRole equals: ChatPharoCoderRole.
+	self assert: tasks first priority equals: 2
+]
+
 { #category : 'running' }
 ChatPharoDirectorTest >> testRoleCreation [
 

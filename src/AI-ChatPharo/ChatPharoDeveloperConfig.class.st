@@ -169,29 +169,26 @@ ChatPharoDeveloperConfig class >> saveCacheLocally: ids [
 
 { #category : 'accessing' }
 ChatPharoDeveloperConfig class >> saveLocalDeveloperId: aString [
+	"Add aString to the identifiers I already know, one per line."
 
-	| localFile cleaned |
-	self flag: 'this method does not work'.
+	| localFile cleaned ids |
 	cleaned := self cleanToken: aString.
 	cleaned ifEmpty: [ ^ self ].
-
 	localFile := self localTokensFileReference.
-	localFile parent ensureCreateDirectory.
+	ids := self loadLocalDeveloperIds asOrderedCollection.
+	(ids includes: cleaned) ifTrue: [ ^ self ].
+	ids add: cleaned.
 
 	[
-		localFile exists
-			ifTrue: [
-					localFile appendStreamDo: [ :stream |
-							stream
-								nextPutAll: cleaned;
-								cr ] ]
-			ifFalse: [
-					localFile writeStreamDo: [ :stream |
-							stream
-								nextPutAll: cleaned;
-								cr ] ] ]
+		localFile parent ensureCreateDirectory.
+		localFile
+			ensureDelete;
+			writeStreamDo: [ :stream | ids do: [ :each | stream nextPutAll: each; lf ] ] ]
 		on: Error
-		do: [ "Ignore local token write errors" ]
+		do: [ :error |
+			ChatPharoLogger logSystem: 'Could not save the local developer id' details: (Dictionary new
+					 at: 'error' put: error messageText;
+					 yourself) ]
 ]
 
 { #category : 'accessing' }

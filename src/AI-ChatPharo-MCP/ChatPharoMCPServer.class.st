@@ -23,7 +23,9 @@ Class {
 		'tools',
 		'resources',
 		'prompts',
-		'mcpServer'
+		'mcpServer',
+		'lastError',
+		'connectionTime'
 	],
 	#category : 'AI-ChatPharo-MCP',
 	#package : 'AI-ChatPharo-MCP'
@@ -65,6 +67,8 @@ ChatPharoMCPServer >> connect [
 		tools := mcpServer tools.
 		resources := mcpServer resources.
 		prompts := mcpServer prompts.
+		lastError := nil.
+		connectionTime := DateAndTime now.
 		ChatPharoLogger logSystem: 'MCP server connected' details: (Dictionary new
 				 at: 'server' put: self name;
 				 at: 'toolsCount' put: self tools size;
@@ -72,10 +76,18 @@ ChatPharoMCPServer >> connect [
 		on: Error
 		do: [ :error |
 				mcpServer := nil.
+				lastError := error messageText.
 				ChatPharoLogger logSystem: 'MCP server connection failed' details: (Dictionary new
 						 at: 'server' put: self name;
 						 at: 'error' put: error messageText;
 						 yourself) ]
+]
+
+{ #category : 'accessing' }
+ChatPharoMCPServer >> connectionTime [
+	"When I was connected, or nil when I am not."
+
+	^ connectionTime
 ]
 
 { #category : 'connection open/close' }
@@ -84,6 +96,7 @@ ChatPharoMCPServer >> disconnect [
 	mcpServer ifNil: [ ^ self ].
 	[
 		mcpServer := nil.
+		connectionTime := nil.
 		tools := OrderedCollection new.
 		resources := OrderedCollection new.
 		ChatPharoLogger logSystem: 'MCP server disconnected' details: (Dictionary new
@@ -151,6 +164,19 @@ ChatPharoMCPServer >> isDisconnected [
 	^ mcpServer isNil
 ]
 
+{ #category : 'testing' }
+ChatPharoMCPServer >> isError [
+	"Did my last connection attempt fail?"
+
+	^ lastError notNil
+]
+
+{ #category : 'accessing' }
+ChatPharoMCPServer >> lastError [
+
+	^ lastError
+]
+
 { #category : 'accessing' }
 ChatPharoMCPServer >> mcpServer: anObject [
 
@@ -179,6 +205,15 @@ ChatPharoMCPServer >> prompts [
 ChatPharoMCPServer >> resources [
 
 	^ resources ifNil: [ resources := OrderedCollection new ]
+]
+
+{ #category : 'accessing' }
+ChatPharoMCPServer >> statusText [
+
+	self isConnected ifTrue: [ ^ 'Connected' ].
+	^ self isError
+		  ifTrue: [ 'Connection failed' ]
+		  ifFalse: [ 'Disconnected' ]
 ]
 
 { #category : 'private' }

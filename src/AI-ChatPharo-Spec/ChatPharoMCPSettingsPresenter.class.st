@@ -99,7 +99,9 @@ ChatPharoMCPSettingsPresenter >> connectSelectedServer [
 	[ selected connect.
 	  self refreshServersList.
 	  self updateDetailFor: selected.
-	  self inform: 'Connected to ' , selected name ]
+	  selected isError
+		  ifTrue: [ self inform: 'Failed to connect: ' , selected lastError ]
+		  ifFalse: [ self inform: 'Connected to ' , selected name ] ]
 		on: Error
 		do: [ :error |
 			self refreshServersList.

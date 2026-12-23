@@ -43,7 +43,9 @@ Class {
 		'alwaysButton',
 		'denyButton',
 		'decision',
-		'reasonInput'
+		'reasonInput',
+		'fullValueLabel',
+		'fullValueText'
 	],
 	#category : 'AI-ChatPharo-Spec-Confirmation',
 	#package : 'AI-ChatPharo-Spec',
@@ -191,7 +193,9 @@ ChatPharoToolConfirmationPresenter >> argumentsDict [
 ChatPharoToolConfirmationPresenter >> argumentsDict: aDictionary [
 
 	argumentsDict := aDictionary.
-	argumentsTable ifNotNil: [ argumentsTable items: self argumentsRows ]
+	argumentsTable ifNotNil: [
+		argumentsTable items: self argumentsRows.
+		self selectLongestArgument ]
 ]
 
 { #category : 'private' }
@@ -214,7 +218,10 @@ ChatPharoToolConfirmationPresenter >> connectPresenters [
 
 	allowButton action: [ self accept ].
 	alwaysButton action: [ self acceptAlways ].
-	denyButton action: [ self reject ]
+	denyButton action: [ self reject ].
+	argumentsTable whenSelectionChangedDo: [ :selection |
+		selection selectedItem ifNotNil: [ :row | self showFullValueOf: row key ] ].
+	self selectLongestArgument
 ]
 
 { #category : 'accessing' }
@@ -233,7 +240,9 @@ ChatPharoToolConfirmationPresenter >> defaultLayout [
 		  add: toolNameLabel expand: false;
 		  add: descriptionText expand: false;
 		  add: 'Arguments' expand: false;
-		  add: argumentsTable;
+		  add: argumentsTable withConstraints: [ :c | c height: 130 ];
+		  add: fullValueLabel expand: false;
+		  add: fullValueText;
 		  add: reasonInput expand: false;
 		  add: (SpBoxLayout newLeftToRight
 				   spacing: 10;
@@ -243,6 +252,19 @@ ChatPharoToolConfirmationPresenter >> defaultLayout [
 				   yourself)
 		  expand: false;
 		  yourself
+]
+
+{ #category : 'private' }
+ChatPharoToolConfirmationPresenter >> fullTextOf: aValue [
+	"aValue as it will be used, never clipped: nobody can approve code they cannot see."
+
+	aValue isNil ifTrue: [ ^ '(none)' ].
+	aValue isString ifTrue: [ ^ aValue asString withInternalLineEndings ].
+	(aValue isCollection and: [ aValue isDictionary not ]) ifTrue: [
+		^ String cr join: (aValue asArray collect: [ :each | self fullTextOf: each ]) ].
+	aValue isDictionary ifTrue: [
+		^ String cr join: (aValue associations collect: [ :each | each key asString , ': ' , (self fullTextOf: each value) ]) ].
+	^ aValue printString
 ]
 
 { #category : 'initialization' }
@@ -277,6 +299,11 @@ ChatPharoToolConfirmationPresenter >> initializePresenters [
 		items: self argumentsRows;
 		yourself.
 
+	fullValueLabel := self newLabel.
+	fullValueText := self newText
+		                 beNotEditable;
+		                 yourself.
+
 	allowButton := self newButton
 		label: 'Allow';
 		icon: (self iconNamed: #smallOk);
@@ -303,7 +330,7 @@ ChatPharoToolConfirmationPresenter >> initializeWindow: aWindowPresenter [
 	super initializeWindow: aWindowPresenter.
 	aWindowPresenter
 		title: 'ChatPharo · Confirm ' , self actionLabel;
-		initialExtent: 680 @ 520;
+		initialExtent: 720 @ 640;
 		centered
 ]
 
@@ -337,7 +364,7 @@ ChatPharoToolConfirmationPresenter >> reject [
 ChatPharoToolConfirmationPresenter >> renderValue: aValue [
 	"Render an argument value as a single (possibly long) String so that
 	 the Spec table cell can display it. Long values are clipped to keep
-	 the dialog legible."
+	 the table legible; the whole value is shown under it, see #showFullValueOf:."
 
 	| limit text |
 	aValue isNil ifTrue: [ ^ '(none)' ].
@@ -351,6 +378,25 @@ ChatPharoToolConfirmationPresenter >> renderValue: aValue [
 	(aValue isKindOf: Collection) ifTrue: [
 		^ '[' , (', ' join: (aValue collect: [ :e | self renderValue: e ])) , ']' ].
 	^ aValue printString
+]
+
+{ #category : 'private' }
+ChatPharoToolConfirmationPresenter >> selectLongestArgument [
+	"The argument worth reading first, usually the source code."
+
+	| rows sizes |
+	rows := self argumentsRows.
+	rows ifEmpty: [ ^ self ].
+	sizes := rows collect: [ :row | (self fullTextOf: (self argumentsDict at: row key)) size ].
+	argumentsTable selectIndex: (sizes indexOf: sizes max).
+	self showFullValueOf: (rows at: (sizes indexOf: sizes max)) key
+]
+
+{ #category : 'private' }
+ChatPharoToolConfirmationPresenter >> showFullValueOf: aKey [
+
+	fullValueLabel label: 'Full value of ' , aKey asString.
+	fullValueText text: (self fullTextOf: (self argumentsDict at: aKey ifAbsent: [ nil ]))
 ]
 
 { #category : 'accessing' }

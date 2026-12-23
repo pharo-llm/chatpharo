@@ -30,6 +30,20 @@ ChatPharoSessionPresenterTest >> tearDown [
 ]
 
 { #category : 'tests' }
+ChatPharoSessionPresenterTest >> testClosingATabKeepsItsChatInTheArchive [
+
+	| archive chat page |
+	archive := ChatPharoChatArchive directory: FileSystem memory root / 'chats'.
+	chat := session chats first.
+	chat archive: archive.
+	chat importFromJson: '[{"role":"user","content":"hello"},{"role":"assistant","content":"hi"}]'.
+	page := presenter notebook pages first.
+	presenter notebook removePage: page.
+	self assert: archive savedChats isEmpty.
+	self assert: archive closedChats size equals: 1
+]
+
+{ #category : 'tests' }
 ChatPharoSessionPresenterTest >> testClosingATabRemovesItsOwnChat [
 
 	presenter closeChat: presenter notebook pages first.
@@ -45,6 +59,24 @@ ChatPharoSessionPresenterTest >> testClosingTheLastTabOpensAFreshChat [
 ]
 
 { #category : 'tests' }
+ChatPharoSessionPresenterTest >> testConnectionIsNotCheckedInTheUIProcess [
+	"A slow server used to freeze the image every ten seconds."
+
+	| checkedBy done agent |
+	done := Semaphore new.
+	agent := ChatPharoReachabilityProbeAgent new.
+	ChatPharoReachabilityProbeAgent onCheck: [
+		checkedBy := Processor activeProcess.
+		done signal.
+		Error signal: 'not a network error' ].
+	[
+		session chats do: [ :each | each agent: agent ].
+		presenter updateConnectionStatusOnce.
+		self deny: (done waitTimeoutSeconds: 5).
+		self deny: checkedBy identicalTo: Processor activeProcess ] ensure: [ ChatPharoReachabilityProbeAgent onCheck: nil ]
+]
+
+{ #category : 'tests' }
 ChatPharoSessionPresenterTest >> testEachTabShowsItsOwnChat [
 	"Tabs used to look up 'the last chat' when drawn, so every tab could show the newest, empty conversation."
 
@@ -54,6 +86,25 @@ ChatPharoSessionPresenterTest >> testEachTabShowsItsOwnChat [
 	self assert: presenter selectedChat identicalTo: session chats first.
 	presenter notebook selectPage: pages second.
 	self assert: presenter selectedChat identicalTo: session chats second
+]
+
+{ #category : 'tests' }
+ChatPharoSessionPresenterTest >> testEveryViewOfAChatIsToldAboutTheAnswer [
+	"Popping a chat out used to take the answers away from its tab, whose input then stayed locked."
+
+	| chat views |
+	chat := session chats first.
+	views := {
+		         chat presenter.
+		         chat presenter }.
+	chat agent: (ChatPharoScriptedAgent answering: { (ChatPharoScriptedCompletionClient reply: 'hello') }).
+	chat sendMessage: 'hi'.
+	chat waitForPromptProcessDone.
+	3 timesRepeat: [ self currentWorld doOneCycle ].
+	views do: [ :each |
+		self assert: (each instVarNamed: #messageTextField) isEnabled.
+		self deny: (each instVarNamed: #cancelButton) isVisible.
+		self assert: ((each presenterForMessage: chat messages last) answerText) equals: 'hello' ]
 ]
 
 { #category : 'tests' }

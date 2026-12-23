@@ -10,6 +10,14 @@ Class {
 	#tag : 'Spec'
 }
 
+{ #category : 'private' }
+ChatPharoChatPresenterTest >> assertInputIsReady [
+
+	self assert: (presenter instVarNamed: #submitButton) isVisible.
+	self deny: (presenter instVarNamed: #cancelButton) isVisible.
+	self assert: (presenter instVarNamed: #messageTextField) isEnabled
+]
+
 { #category : 'running' }
 ChatPharoChatPresenterTest >> setUp [
 
@@ -69,6 +77,33 @@ ChatPharoChatPresenterTest >> testHasMessagesLayout [
 	self assert: (presenter instVarNamed: #submitButton) isNotNil.
 	self assert: presenter isNotNil.
 	self assert: (presenter isKindOf: SpPresenter)
+]
+
+{ #category : 'tests' }
+ChatPharoChatPresenterTest >> testRetryKeepsTheInputLocked [
+
+	presenter lockInput.
+	chat notifyRetry: 1 of: 3.
+	self currentWorld doOneCycle.
+	self assert: (presenter instVarNamed: #cancelButton) isVisible.
+	self deny: (presenter instVarNamed: #messageTextField) isEnabled
+]
+
+{ #category : 'tests' }
+ChatPharoChatPresenterTest >> testSubmitButtonIsBackAfterACancel [
+
+	presenter lockInput.
+	(presenter instVarNamed: #cancelButton) performAction.
+	self currentWorld doOneCycle.
+	self assertInputIsReady
+]
+
+{ #category : 'tests' }
+ChatPharoChatPresenterTest >> testSubmitButtonIsBackAfterAFailure [
+
+	presenter lockInput.
+	presenter showSendFailure: 'Connection refused'.
+	self assertInputIsReady
 ]
 
 { #category : 'running' }

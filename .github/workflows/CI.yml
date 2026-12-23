@@ -60,6 +60,13 @@ jobs:
           esac
         shell: bash
 
+      # GitHub's Windows runners no longer ship unzip, which smalltalkCI needs
+      # to unpack Pharo: https://github.com/hpi-swa/smalltalkCI/issues/699
+      - name: Install unzip
+        if: runner.os == 'Windows'
+        shell: bash
+        run: command -v unzip || choco install unzip --yes --no-progress
+
       - uses: hpi-swa/setup-smalltalkCI@v1
         with:
           smalltalk-image: ${{ matrix.smalltalk }}

@@ -53,6 +53,25 @@ ChatPharoChatArchiveTest >> testChatNobodyWroteInIsNotSaved [
 ]
 
 { #category : 'tests' }
+ChatPharoChatArchiveTest >> testClosedChatIsKeptAndCanBeReopened [
+
+	| session chat closed |
+	session := ChatPharo withArchive: archive.
+	chat := self answeredChatIn: session.
+	session closeChat: chat.
+
+	self assert: session chats isEmpty.
+	self assert: (ChatPharo withArchive: archive) chats isEmpty.
+	closed := session closedChats.
+	self assert: closed size equals: 1.
+	self assert: closed first messages first answer equals: 'There are no packages.'.
+
+	session reopenChat: closed first.
+	self assert: session closedChats isEmpty.
+	self assert: (ChatPharo withArchive: archive) chats size equals: 1
+]
+
+{ #category : 'tests' }
 ChatPharoChatArchiveTest >> testNewSessionRestoresTheConversationsOfThePreviousOne [
 	"What happens when the window is closed, the image restarted or ChatPharo updated."
 
@@ -85,6 +104,18 @@ ChatPharoChatArchiveTest >> testRemovedChatIsNotRestored [
 	chat := self answeredChatIn: session.
 	session removeChat: chat.
 	self assert: session chats isEmpty.
+	self assert: (ChatPharo withArchive: archive) chats isEmpty
+]
+
+{ #category : 'tests' }
+ChatPharoChatArchiveTest >> testRemovingAllChatsAlsoRemovesTheClosedOnes [
+
+	| session |
+	session := ChatPharo withArchive: archive.
+	session closeChat: (self answeredChatIn: session).
+	self answeredChatIn: session.
+	session removeAllChats.
+	self assert: session closedChats isEmpty.
 	self assert: (ChatPharo withArchive: archive) chats isEmpty
 ]
 
