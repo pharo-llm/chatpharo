@@ -155,3 +155,44 @@ ChatPharoClientBackendTest >> testToolOpenPlaygroundUsesVerboseDescription [
 
     self assert: (ChatPharoClient toolOpenPlayground description includesSubstring: 'Playground').
 ]
+
+{ #category : 'tests - sandbox' }
+ChatPharoClientBackendTest >> testToolEvaluateExpressionInSandboxAnswersValue [
+
+	| result |
+	result := self withSandboxDo: [
+		          ChatPharoClient toolEvaluateExpression applyTo: (Dictionary with: 'expression' -> '1 + 2') ].
+	self assert: (result at: 'value') equals: '3'
+]
+
+{ #category : 'tests - sandbox' }
+ChatPharoClientBackendTest >> testToolEvaluateExpressionInSandboxReportsViolations [
+
+	| result |
+	result := self withSandboxDo: [
+		          ChatPharoClient toolEvaluateExpression applyTo:
+			          (Dictionary with: 'expression' -> 'FileLocator home entries') ].
+	self assert: (result at: 'violations') isNotEmpty
+]
+
+{ #category : 'tests - sandbox' }
+ChatPharoClientBackendTest >> testToolOpenPlaygroundInSandboxReportsViolations [
+
+	| result |
+	result := self withSandboxDo: [
+		          ChatPharoClient toolOpenPlayground applyTo:
+			          (Dictionary with: 'code' -> 'FileLocator home entries') ].
+	self deny: (result at: 'playground_opened').
+	self assert: (result at: 'violations') isNotEmpty.
+	self assert: ChatPharoPlaygroundStub lastOpened isNil
+]
+
+{ #category : 'private' }
+ChatPharoClientBackendTest >> withSandboxDo: aBlock [
+
+	| settings wasEnabled |
+	settings := ChatPharoSettings default.
+	wasEnabled := settings sandboxEnabled.
+	settings sandboxEnabled: true.
+	^ aBlock ensure: [ settings sandboxEnabled: wasEnabled ]
+]

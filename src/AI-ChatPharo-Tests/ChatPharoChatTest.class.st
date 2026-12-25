@@ -398,3 +398,30 @@ ChatPharoChatTest >> testWhenAnswerReceivedBlockCalled [
     self assert: called.
 
 ]
+
+{ #category : 'tests - user name' }
+ChatPharoChatTest >> testUserNameIgnoresOpeningsInsideWords [
+
+	self assert: (chat userNameIn: 'Ask him Pharo questions') isNil.
+	self assert: (chat userNameIn: 'I claim Pharo Rocks') isNil
+]
+
+{ #category : 'tests - user name' }
+ChatPharoChatTest >> testUserNameIgnoresOrdinarySentences [
+
+	#( 'I am getting an error' 'i''m lost' 'I am trying to load a package, why does it fail?' 'im stuck' 'call me back later'
+	   'My name is not saved when I click Accept' 'I am' '' ) do: [ :each |
+		self assert: (chat userNameIn: each) isNil description: each ]
+]
+
+{ #category : 'tests - user name' }
+ChatPharoChatTest >> testUserNameIsFoundInIntroductions [
+
+	{ ('My name is Ada Lovelace' -> 'Ada Lovelace').
+	('my name is ada' -> 'ada').
+	('Hi, I''m Ada, how do I sort a collection?' -> 'Ada').
+	('I am Jean-Pierre and I use Pharo' -> 'Jean-Pierre').
+	('You can call me Ada.' -> 'Ada').
+	('I am stuck. I am Ada' -> 'Ada') } do: [ :each |
+		self assert: (chat userNameIn: each key) equals: each value ]
+]

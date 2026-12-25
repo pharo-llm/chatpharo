@@ -318,28 +318,6 @@ ChatPharoChat >> exportAsJson [
 	^ self jsonStringFor: normalized
 ]
 
-{ #category : 'running' }
-ChatPharoChat >> extractNameFrom: text startingAfter: startIndex [
-
-	| remainder candidate splitters |
-	remainder := (text copyFrom: startIndex + 1 to: text size) trimBoth.
-	[ remainder notEmpty and: [ '.,!?;' includes: remainder last ] ] whileTrue: [ remainder := remainder allButLast ].
-	remainder ifEmpty: [ ^ nil ].
-
-	splitters := #( ' and ' ' but ' ' so ' ' because ' ' that ' ).
-	candidate := remainder.
-	splitters do: [ :splitter |
-			| index |
-			index := candidate findString: splitter startingAt: 1.
-			index > 0 ifTrue: [ candidate := (candidate copyFrom: 1 to: index - 1) trimBoth ] ].
-
-	candidate ifEmpty: [ ^ nil ].
-	candidate first isLetter ifFalse: [ ^ nil ].
-	(candidate allSatisfy: [ :char | char isLetter or: [ char = $  or: [ char = $- or: [ char = $' ] ] ] ]) ifFalse: [ ^ nil ].
-
-	^ candidate
-]
-
 { #category : 'initialization' }
 ChatPharoChat >> generateTitleFrom: userText [
 
@@ -651,22 +629,10 @@ ChatPharoChat >> recordUserCorrection: correctionText [
 { #category : 'running' }
 ChatPharoChat >> recordUserNameIfPresentIn: text [
 
-	| lowerText prefixes name |
 	text ifNil: [ ^ self ].
 	(text respondsTo: #content) ifTrue: [ ^ self recordUserNameIfPresentIn: text content ].
-	lowerText := text asString asLowercase.
-	"TODO: make this prefixes wider and cover other prefixes"
-	prefixes := #( 'my name is ' 'i am ' 'i''m ' 'im ' 'call me ' 'you can call me ' ).
-
-	name := nil.
-	prefixes do: [ :prefix |
-			name ifNil: [
-					| startIndex |
-					startIndex := lowerText findString: prefix startingAt: 1.
-					startIndex > 0 ifTrue: [ name := self extractNameFrom: text startingAfter: startIndex + prefix size - 1 ] ] ].
-
-	name ifNil: [ ^ self ].
-	self recordUserPreference: 'User''s name is ' , name
+	(self userNameIn: text asString) ifNotNil: [ :name |
+		self recordUserPreference: 'User''s name is ' , name ]
 ]
 
 { #category : 'memory' }
@@ -881,6 +847,47 @@ ChatPharoChat >> triggerToolExecution [
 ChatPharoChat >> triggerToolExecution: aToolName [
 	onToolExecution ifNotNil: [ :blk | blk cull: aToolName ].
 	self viewsDo: [ :view | view chatRanTool: aToolName ]
+]
+
+{ #category : 'private' }
+ChatPharoChat >> userNameAt: anIndex in: aString capitalized: mustBeCapitalized [
+	"The name written in aString from anIndex up to the end of the clause, or nil when those
+	 words do not look like a name."
+
+	| clause end words |
+	clause := aString copyFrom: anIndex to: aString size.
+	end := clause findFirst: [ :char | ('.,!?;:()' , String crlf) includes: char ].
+	end > 0 ifTrue: [ clause := clause copyFrom: 1 to: end - 1 ].
+	#( ' and ' ' but ' ' so ' ' because ' ' that ' ) do: [ :splitter |
+		| index |
+		index := clause findString: splitter startingAt: 1.
+		index > 0 ifTrue: [ clause := clause copyFrom: 1 to: index - 1 ] ].
+	words := clause substrings: ' '.
+	(words size between: 1 and: 3) ifFalse: [ ^ nil ].
+	(words allSatisfy: [ :word |
+		 word first isLetter and: [ word allSatisfy: [ :char | char isLetter or: [ '-''' includes: char ] ] ] ])
+		ifFalse: [ ^ nil ].
+	(mustBeCapitalized and: [ words anySatisfy: [ :word | word first isUppercase not ] ]) ifTrue: [ ^ nil ].
+	^ ' ' join: words
+]
+
+{ #category : 'private' }
+ChatPharoChat >> userNameIn: aString [
+	"The name the user introduces themselves with in aString, or nil.
+	 'my name is' announces a name however it is typed. The other openings mostly start ordinary
+	 sentences ('I am getting an error', 'call me back'), so there every word must be capitalized."
+
+	| lowercase |
+	lowercase := aString asLowercase.
+	#( 'my name is ' 'i am ' 'i''m ' 'im ' 'call me ' ) do: [ :opening |
+		| index |
+		index := 0.
+		[ (index := lowercase findString: opening startingAt: index + 1) > 0 ] whileTrue: [
+			"Skip openings found inside a word, such as the 'im ' of 'him '."
+			(index = 1 or: [ (lowercase at: index - 1) isAlphaNumeric not ]) ifTrue: [
+				(self userNameAt: index + opening size in: aString capitalized: opening ~= 'my name is ')
+					ifNotNil: [ :name | ^ name ] ] ] ].
+	^ nil
 ]
 
 { #category : 'views' }

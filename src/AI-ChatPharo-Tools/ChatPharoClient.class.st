@@ -29,6 +29,60 @@ ChatPharoClient class >> name: n description: d parameters: p block: b [
 		yourself
 ]
 
+{ #category : 'private' }
+ChatPharoClient class >> evaluateExpression: expression [
+	"Kept out of the tool's block: a ^ there would return from a method that has already returned."
+
+	| settings sandboxResult |
+	settings := ChatPharoSettings default.
+	settings sandboxEnabled ifTrue: [
+		sandboxResult := settings newConfiguredSandbox evaluate: expression.
+		sandboxResult isSuccess ifTrue: [ ^ Dictionary with: 'value' -> sandboxResult value asString ].
+		sandboxResult hasViolations ifTrue: [
+			^ Dictionary
+				  with: 'sandbox_blocked' -> sandboxResult errorMessage
+				  with: 'violations' -> sandboxResult violations ].
+		^ Dictionary with: 'evaluation_error' -> sandboxResult errorMessage ].
+	(self syntaxErrorIn: expression describedAs: 'expression') ifNotNil: [ :error | ^ error ].
+	^ [ Dictionary with: 'value' -> (Smalltalk compiler evaluate: expression) asString ]
+		  on: Error
+		  do: [ :error | error return: (Dictionary with: 'evaluation_error' -> error asString) ]
+]
+
+{ #category : 'private' }
+ChatPharoClient class >> openPlaygroundOn: code [
+	"Kept out of the tool's block: a ^ there would return from a method that has already returned."
+
+	| settings validation |
+	settings := ChatPharoSettings default.
+	settings sandboxEnabled ifTrue: [
+		validation := settings newConfiguredSandbox validateCode: code.
+		validation isInvalid ifTrue: [
+			^ Dictionary
+				  with: 'warning' -> 'Code contains potentially dangerous operations'
+				  with: 'violations' -> validation violations
+				  with: 'playground_opened' -> false ] ].
+	(self syntaxErrorIn: code describedAs: 'code') ifNotNil: [ :error | ^ error ].
+	StPlayground openContents: code.
+	^ Dictionary
+		  with: 'playground_opened' -> true
+		  with: 'sandbox_validated' -> settings sandboxEnabled
+]
+
+{ #category : 'private' }
+ChatPharoClient class >> syntaxErrorIn: code describedAs: aNoun [
+	"The dictionary reporting the syntax error of code to the model, or nil when it parses."
+
+	[ OCParser parseExpression: code ]
+		on: OCCodeError
+		do: [ :error |
+			^ Dictionary with: 'syntax_error' -> ('Syntax error in given {1} at position {2}: {3}' format: {
+						   aNoun.
+						   error position.
+						   error messageText }) ].
+	^ nil
+]
+
 { #category : 'examples' }
 ChatPharoClient class >> toolCheckSyntax [ 
 
@@ -63,7 +117,6 @@ ChatPharoClient class >> toolCheckSyntax [
 ChatPharoClient class >> toolEvaluateExpression [
 
 	<sampleInstance>
-	| settings |
 	^ self
 		  name: 'evaluate_expression'
 		  description: 'Evaluates a Smalltalk expression in the user''s Pharo image. Execution may be sandboxed for security.'
@@ -72,39 +125,7 @@ ChatPharoClient class >> toolEvaluateExpression [
 				   with: 'properties' -> (Dictionary with:
 						    'expression' -> (Dictionary with: 'type' -> 'string' with: 'description' -> 'The Smalltalk expression to evaluate'))
 				   with: 'required' -> #( 'expression' ))
-		  block: [ :arguments |
-				  | expression result settings |
-				  expression := arguments at: 'expression'.
-				  settings := ChatPharoSettings default. "Use sandbox if enabled"
-				  settings sandboxEnabled ifTrue: [
-						  | sandbox sandboxResult |
-						  sandbox := settings newConfiguredSandbox.
-						  sandboxResult := sandbox evaluate: expression.
-						  sandboxResult isSuccess
-							  ifTrue: [ result := Dictionary with: 'value' -> sandboxResult value asString ]
-							  ifFalse: [
-									  result := sandboxResult hasViolations
-										            ifTrue: [
-										            Dictionary
-											            with: 'sandbox_blocked' -> sandboxResult errorMessage
-											            with: 'violations' -> sandboxResult violations ]
-										            ifFalse: [ Dictionary with: 'evaluation_error' -> sandboxResult errorMessage ] ].
-						  ^ result ]. "Direct evaluation when sandbox is disabled"
-				  [ :exitBlock |
-					  [ OCParser parseExpression: expression ]
-						  on: OCCodeError
-						  do: [ :error |
-								  result := Dictionary with: 'syntax_error' -> ('Syntax error in given expression at position {1}: {2}' format: {
-											             error position.
-											             error messageText }).
-								  exitBlock value ].
-					  [ result := Smalltalk compiler evaluate: expression ]
-						  on: Error
-						  do: [ :error |
-								  result := Dictionary with: 'evaluation_error' -> error asString.
-								  exitBlock value ].
-					  result := Dictionary with: 'value' -> result asString ] valueWithExit.
-				  result ]
+		  block: [ :arguments | self evaluateExpression: (arguments at: 'expression') ]
 ]
 
 { #category : 'examples' }
@@ -135,7 +156,6 @@ ChatPharoClient class >> toolGetCurrentWeather [
 ChatPharoClient class >> toolOpenPlayground [
 
 	<sampleInstance>
-	| settings |
 	^ self
 		  name: 'open_playground'
 		  description: (' ' join: #( 'Opens a Pharo Playground with the given Smalltalk code in the user''s image so that the user'
@@ -147,34 +167,7 @@ ChatPharoClient class >> toolOpenPlayground [
 				   with: 'properties' -> (Dictionary with:
 						    'code' -> (Dictionary with: 'type' -> 'string' with: 'description' -> 'The Pharo Smalltalk code for the Playground'))
 				   with: 'required' -> #( 'code' ))
-		  block: [ :arguments |
-				  | code result |
-				  code := arguments at: 'code'.
-				 settings := ChatPharoSettings default.
-
-				  "If sandbox is enabled, validate code before opening playground"
-				  settings sandboxEnabled ifTrue: [
-					  | sandbox validation |
-					  sandbox := settings newConfiguredSandbox.
-					  validation := sandbox validateCode: code.
-					  validation isInvalid ifTrue: [
-						  ^ Dictionary
-							  with: 'warning' -> 'Code contains potentially dangerous operations'
-							  with: 'violations' -> validation violations
-							  with: 'playground_opened' -> false ] ].
-				  [ :exitBlock |
-					  [ OCParser parseExpression: code ]
-						  on: OCCodeError
-						  do: [ :error |
-								  result := Dictionary with: 'syntax_error' -> ('Syntax error in given code at position {1}: {2}' format: {
-											             error position.
-											             error messageText }).
-								  exitBlock value ].
-					  StPlayground openContents: code.
-					  result := Dictionary
-						  with: 'playground_opened' -> true
-						  with: 'sandbox_validated' -> settings sandboxEnabled ]valueWithExit.
-				  result ]
+		  block: [ :arguments | self openPlaygroundOn: (arguments at: 'code') ]
 ]
 
 { #category : 'initialization' }
