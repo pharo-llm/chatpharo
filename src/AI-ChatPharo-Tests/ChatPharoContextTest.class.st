@@ -78,6 +78,21 @@ ChatPharoContextTest >> testProjectLayerNamesTheImage [
 ]
 
 { #category : 'tests' }
+ChatPharoContextTest >> testProjectLayerReportsBrokenRepositoryAsUnavailable [
+
+	| folder repository lines |
+	folder := FileReference newTempFilePrefix: 'chatpharo-broken' suffix: '-repository'.
+	folder ensureCreateDirectory.
+	repository := IceLibgitRepository new location: folder; yourself.
+	[
+	IceRepository registry add: repository.
+	lines := (ChatPharoProjectLayer settings: settings) linesFor: 'hello'.
+	self assert: (lines anySatisfy: [ :each | each beginsWith: '- Repository ' , repository name , ' (state unavailable: ' ]) ] ensure: [
+		IceRepository registry remove: repository ifAbsent: [  ].
+		folder ensureDeleteAll ]
+]
+
+{ #category : 'tests' }
 ChatPharoContextTest >> testSessionLayerReportsCodeChangesOfTheSession [
 
 	| layer |

@@ -71,7 +71,7 @@ ChatPharoProjectLayer >> repositoryLines [
 
 	^ self repositories collect: [ :each |
 		  [ self describeRepository: each ]
-			  on: IceError , FileSystemError
+			  on: Error
 			  do: [ :error | '- Repository ' , each name , ' (state unavailable: ' , error messageText , ')' ] ]
 ]
 
