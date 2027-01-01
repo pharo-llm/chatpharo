@@ -62,6 +62,19 @@ ChatPharoBackendLoggerTest >> testLoggingEnabledSetterChangesValue [
 ]
 
 { #category : 'running' }
+ChatPharoBackendLoggerTest >> testStoppingAProcessThatLogsKeepsTheLogFileUsable [
+
+    | writer |
+    ChatPharoLogger loggingEnabled: true.
+    30 timesRepeat: [
+        writer := [ [ ChatPharoLogger logSystem: 'running' ] repeat ] forkAt: Processor userBackgroundPriority.
+        (Delay forMilliseconds: 5) wait.
+        writer terminate.
+        ChatPharoLogger logSystem: 'after stop' ].
+    self assert: (ChatPharoLogger logFile contents includesSubstring: 'after stop')
+]
+
+{ #category : 'running' }
 ChatPharoBackendLoggerTest >> testStringifyFallsBackToPrintString [
 
     | object |
