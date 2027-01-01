@@ -162,17 +162,32 @@ ChatPharoLogger class >> writeDetails: details on: aStream [
 
 { #category : 'class initialization' }
 ChatPharoLogger class >> writeEntry: anEntry [
+	"Write in a separate process. Cancelling a message terminates the process that logs, and a process
+	 terminated while it opens the log file never closes it. Windows then refuses every later write."
 
-	| directory file |
+	| done failure |
 	self loggingEnabled ifFalse: [ ^ self ].
-	self ensureMutex critical: [
-			directory := self logDirectory.
-			directory ensureCreateDirectory.
-			file := self logFile.
-			file ensureCreateFile.
-			file writeStreamDo: [ :stream |
-					stream setToEnd.
-					stream
-						nextPutAll: anEntry;
-						nextPut: Character lf ] ]
+	done := Semaphore new.
+	[
+		[
+			[ self ensureMutex critical: [ self writeToLogFile: anEntry ] ]
+				on: Error
+				do: [ :error | failure := error ] ]
+			ensure: [ done signal ] ] forkAt: Processor userInterruptPriority named: 'ChatPharo log writer'.
+	done wait.
+	failure ifNotNil: [ failure signal ]
+]
+
+{ #category : 'class initialization' }
+ChatPharoLogger class >> writeToLogFile: anEntry [
+
+	| file |
+	self logDirectory ensureCreateDirectory.
+	file := self logFile.
+	file ensureCreateFile.
+	file writeStreamDo: [ :stream |
+			stream setToEnd.
+			stream
+				nextPutAll: anEntry;
+				nextPut: Character lf ]
 ]
